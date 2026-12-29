@@ -43,6 +43,11 @@ def probe_has_audio(path: Path) -> bool:
     p = subprocess.run(["ffprobe","-v","error","-select_streams","a","-show_entries","stream=codec_type","-of","csv=p=0",str(path)],capture_output=True,text=True)
     return bool(p.stdout.strip())
 
+def probe_dims(path: Path) -> tuple:
+    p = subprocess.run(["ffprobe","-v","error","-select_streams","v:0","-show_entries","stream=width,height","-of","csv=p=0",str(path)],capture_output=True,text=True)
+    w,h = p.stdout.strip().split(",")[:2]
+    return int(w), int(h)
+
 def get_model():
     global _whisper_model
     if _whisper_model is None:
@@ -124,6 +129,7 @@ class RenderRequest(BaseModel):
     overlays: List[dict] = []
     width: int = 0
     height: int = 0
+    aspect: str = "source"
 
 @app.get("/api/health")
 def health():
@@ -336,9 +342,12 @@ def render(req: RenderRequest):
         filters.append(f"anullsrc=r=44100:cl=stereo,atrim=end={total}[outa]"); outa="[outa]"
     else:
         outa=cur_a
-    if req.width or req.height:
-        w=req.width or -2; h=req.height or -2
-        filters.append(f"{cur_v}scale={w}:{h}[rs0]"); cur_v="[rs0]"
+    if req.height or req.width or (req.aspect and req.aspect!="source"):
+        sw,sh=probe_dims(src)
+        ar={"16:9":16/9,"9:16":9/16,"1:1":1.0,"4:5":4/5}.get(req.aspect, sw/sh)
+        th=int(round((req.height or sh)/2)*2)
+        tw=int(round((req.width or th*ar)/2)*2)
+        filters.append(f"{cur_v}scale={tw}:{th}:force_original_aspect_ratio=increase,crop={tw}:{th}[rs0]"); cur_v="[rs0]"
     ov_inputs=[]; ov_count=0
     for ov in req.overlays:
         om=list(UPLOADS.glob(f"{ov.get('file_id','')}.*"))

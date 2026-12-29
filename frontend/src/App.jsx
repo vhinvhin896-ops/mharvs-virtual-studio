@@ -46,6 +46,7 @@ export default function App(){
   const [overlays,setOverlays]=useState([]);
   const [crf,setCrf]=useState(20);
   const [res,setRes]=useState(0);
+  const [aspect,setAspect]=useState('source');
   const histRef=useRef({past:[],future:[],last:null});
   const [audio,setAudio]=useState(DEFAULT_AUDIO);
   const [review,setReview]=useState(null);
@@ -63,7 +64,7 @@ export default function App(){
   const reviewCtxRef=useRef(null);
   const peaksCacheRef=useRef({});
   const stateRef=useRef({});
-  stateRef.current={fileId,analysis,segments,duration,burn,result,jobs,connections,autoPost,autoPipeline,autoApprove,trans,titles,audio,params,autoDelete,ripple,prompt:generatePrompt,overlays,crf,res};
+  stateRef.current={fileId,analysis,segments,duration,burn,result,jobs,connections,autoPost,autoPipeline,autoApprove,trans,titles,audio,params,autoDelete,ripple,prompt:generatePrompt,overlays,crf,res,aspect};
   const botsRef=useRef(bots); botsRef.current=bots;
   const workingRef=useRef(new Set());
   const total=useMemo(()=>segments.reduce((n,s)=>n+Math.max(0,s.end-s.start),0),[segments]);
@@ -189,7 +190,7 @@ export default function App(){
       }else if(action==='render'||action==='renderCaptions'){
         if(!s.fileId) throw new Error('Upload a video first');
         const withCaptions=action==='renderCaptions'?true:s.burn;
-        const d=await doRender(s.segments,withCaptions,s.analysis?.transcript||[],s.fileId,{trans:s.trans,titles:s.titles,audio:s.audio},s.overlays,s.crf,s.res);
+        const d=await doRender(s.segments,withCaptions,s.analysis?.transcript||[],s.fileId,{trans:s.trans,titles:s.titles,audio:s.audio},s.overlays,s.crf,s.res,s.aspect);
         detail='MP4 ready'+(withCaptions?' + captions':'');
         patch={result:API+d.download_url};
       }else if(action==='prepare'){
@@ -393,7 +394,7 @@ export default function App(){
     finally{setBusy('');}
   }
   function update(i,key,value){setSegments(old=>old.map((s,j)=>j===i?{...s,[key]:Number(value)}:s));}
-  async function doRender(segs=segments, burnArg=burn, transcript=analysis?.transcript||[], fid=stateRef.current.fileId, fx={trans,titles,audio}, ov=stateRef.current.overlays, crfArg=stateRef.current.crf, resArg=stateRef.current.res){
+  async function doRender(segs=segments, burnArg=burn, transcript=analysis?.transcript||[], fid=stateRef.current.fileId, fx={trans,titles,audio}, ov=stateRef.current.overlays, crfArg=stateRef.current.crf, resArg=stateRef.current.res, aspectArg=stateRef.current.aspect){
     const vw=videoRef.current?.videoWidth||1280, vh=videoRef.current?.videoHeight||720;
     let captions=[];
     if(burnArg){
@@ -408,7 +409,7 @@ export default function App(){
     })));
     const au=fx.audio||{};
     const audioPayload=(au.musicId||au.muteOriginal)?{music_id:au.musicId||undefined,music_volume:au.musicVolume,mute_original:!!au.muteOriginal,fade_in:au.fadeIn,fade_out:au.fadeOut,music_start:au.musicStart}:{};
-    const d=await request('/api/render',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({file_id:fid,segments:segs,captions,transitions:fx.trans||[],audio:audioPayload,titles:titleItems,overlays:(ov||[]).map(o=>({file_id:o.fileId,start:o.start,end:o.end,scale:o.scale,opacity:o.opacity,fx:o.fx,fy:o.fy,fx1:o.fx1,fy1:o.fy1})),crf:crfArg,height:resArg||0,width:0})});
+    const d=await request('/api/render',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({file_id:fid,segments:segs,captions,transitions:fx.trans||[],audio:audioPayload,titles:titleItems,overlays:(ov||[]).map(o=>({file_id:o.fileId,start:o.start,end:o.end,scale:o.scale,opacity:o.opacity,fx:o.fx,fy:o.fy,fx1:o.fx1,fy1:o.fy1})),crf:crfArg,height:resArg||0,width:0,aspect:aspectArg||'source'})});
     setResult(API+d.download_url);
     return d;
   }
@@ -593,7 +594,8 @@ export default function App(){
           <button className="tool-button" disabled={!analysis.transcript?.length||!!busy} onClick={()=>downloadCaptions('vtt').catch(e=>setError(e.message))}><FileText size={14}/> VTT</button>
           <label className="burn-toggle"><input type="checkbox" checked={burn} onChange={e=>setBurn(e.target.checked)}/> Burn captions</label>
           <label className="burn-toggle">Quality<select value={crf} onChange={e=>setCrf(Number(e.target.value))}><option value={18}>High</option><option value={20}>Balanced</option><option value={23}>Small</option></select></label>
-          <label className="burn-toggle">Resolution<select value={res} onChange={e=>setRes(Number(e.target.value))}><option value={0}>Source</option><option value={720}>720p</option><option value={1080}>1080p</option></select></label>
+          <label className="burn-toggle">Resolution<select value={res} onChange={e=>setRes(Number(e.target.value))}><option value={0}>Source</option><option value={360}>360p</option><option value={480}>480p</option><option value={720}>720p</option><option value={1080}>1080p</option><option value={1440}>1440p</option><option value={2160}>4K 2160p</option></select></label>
+          <label className="burn-toggle">Aspect<select value={aspect} onChange={e=>setAspect(e.target.value)}><option value="source">Source</option><option value="16:9">16:9</option><option value="9:16">9:16 vertical</option><option value="1:1">1:1 square</option><option value="4:5">4:5</option></select></label>
         </div>
         {analysis.transcript_error&&<p className="notice">Whisper transcript unavailable: {analysis.transcript_error}. Silence editing is still available.</p>}
         {analysis.transcript?.length>0&&<details><summary>View transcript ({analysis.transcript.length} speech sections)</summary><div className="transcript">{analysis.transcript.map((t,i)=><p key={i}><time>{fmt(t.start)}</time>{t.text}</p>)}</div></details>}

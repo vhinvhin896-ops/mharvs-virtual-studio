@@ -28,7 +28,8 @@ export async function renderTextPNG(text, opts={}, videoWidth=1280, videoHeight=
   if(opts.bg!==false){
     ctx.fillStyle=opts.bg||'rgba(8,10,14,0.72)';
     ctx.beginPath();
-    ctx.roundRect(0,0,canvas.width,canvas.height,Math.round(fontSize*0.4));
+    if(ctx.roundRect){ctx.roundRect(0,0,canvas.width,canvas.height,Math.round(fontSize*0.4));}
+    else{ctx.rect(0,0,canvas.width,canvas.height);}
     ctx.fill();
   }
   ctx.fillStyle=color;
